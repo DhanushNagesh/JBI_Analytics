@@ -313,7 +313,7 @@ def test_studio_sessions_of_two_games_do_not_close_each_other():
     assert db.rows("SELECT COUNT(*) AS n FROM sessions WHERE left_at IS NULL") == [{"n": 2}]
 
 
-def test_migration_keeps_existing_rows_as_jbi():
+def test_migration_keeps_existing_rows_as_jan():
     c = sqlite3.connect(":memory:")
     ms = sorted((ROOT / "migrations").glob("*.sql"))
     for m in ms[:2]:
@@ -321,7 +321,7 @@ def test_migration_keeps_existing_rows_as_jbi():
     c.execute("INSERT INTO sessions (session_id, user_id, job_id, joined_at) VALUES ('old', 1, 'j', 1)")
     for m in ms[2:]:
         c.executescript(m.read_text())
-    assert c.execute("SELECT game FROM sessions").fetchall() == [("jbi",)]
+    assert c.execute("SELECT game FROM sessions").fetchall() == [("jan",)]
 
 
 def test_running_average_ends_at_the_summary_average():

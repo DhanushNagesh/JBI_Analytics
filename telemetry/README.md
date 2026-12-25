@@ -47,15 +47,15 @@ Game side: set `ServerStorage.TelemetryEndpoint` to `https://…/ingest` and
 ## More than one game
 
 Every event can carry `"game"`. The known names are in `src/games.py`; an event without one is
-from `jbi`, and an unknown one is skipped. Every `/api/*` route takes `?game=` (default `jbi`),
-and the dashboard has a Game picker. The README badges only count `jbi`.
+from `jan` (Just Act Natural), and an unknown one is skipped. Every `/api/*` route takes `?game=` (default `jan`),
+and the dashboard has a Game picker. The README badges only count `jan`.
 
 `band` is Rushing or Dragging?. For it a round is a song, `map` is the song's name and
 `winningRole` is the band's grade.
 
 To add a game: add its name to `src/games.py` and to the picker in `public/index.html`, then
 send that name from its server code. Apply migrations and deploy **before** the game starts
-sending, or its data is stored as `jbi`.
+sending, or its data is stored as `jan`.
 
 ## README badges
 

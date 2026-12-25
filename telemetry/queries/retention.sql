@@ -5,7 +5,7 @@
 WITH days AS (
   SELECT DISTINCT user_id, joined_at / 86400 AS day
   FROM sessions
-  WHERE private = 0 AND studio = 0 AND game = 'jbi'   -- or 'band'
+  WHERE private = 0 AND studio = 0 AND game = 'jan'   -- or 'band'
 ),
 cohort AS (
   SELECT user_id, MIN(day) AS first_day FROM days GROUP BY user_id
