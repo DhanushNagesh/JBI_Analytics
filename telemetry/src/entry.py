@@ -90,7 +90,7 @@ BADGE_TTL = 60
 _badges = {}
 
 API = {"/api/live": api.live, "/api/summary": api.summary, "/api/ccu": api.ccu,
-       "/api/top": api.top, "/api/rounds": api.rounds}
+       "/api/playtime": api.playtime, "/api/top": api.top, "/api/rounds": api.rounds}
 
 
 class Default(WorkerEntrypoint):

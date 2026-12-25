@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+from games import DEFAULT, GAMES
+
 MAX_BODY = 256 * 1024
 MAX_EVENTS = 500
 
@@ -48,18 +50,18 @@ def _first(ev: dict, *keys):
     return None
 
 
-def session_start(ev, job, at, pv):
+def session_start(ev, job, at, pv, game):
     return [(
         "INSERT INTO sessions (session_id, user_id, job_id, place_version, joined_at,"
-        " account_age_days, followed, private, studio)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id) DO NOTHING",
+        " account_age_days, followed, private, studio, game)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id) DO NOTHING",
         [ev["sessionId"], _int(ev["userId"]), job, pv, _int(ev.get("joinedAt")) or at,
          _int(ev.get("accountAgeDays")), _flag(ev.get("followed")),
-         _flag(ev.get("private")), _flag(ev.get("studio"))],
+         _flag(ev.get("private")), _flag(ev.get("studio")), game],
     )]
 
 
-def session_end(ev, job, at, pv):
+def session_end(ev, job, at, pv, game):
     joined = _int(ev.get("joinedAt")) or at
     left = _int(ev.get("leftAt")) or at
     seconds = _int(ev.get("seconds"))
@@ -67,8 +69,8 @@ def session_end(ev, job, at, pv):
         seconds = max(0, left - joined)
     return [(
         "INSERT INTO sessions (session_id, user_id, job_id, place_version, joined_at, left_at,"
-        " seconds, afk_seconds, practice_seconds, round_seconds, rounds, end_reason)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " seconds, afk_seconds, practice_seconds, round_seconds, rounds, end_reason, game)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(session_id) DO UPDATE SET left_at = excluded.left_at,"
         " seconds = excluded.seconds, afk_seconds = excluded.afk_seconds,"
         " practice_seconds = excluded.practice_seconds, round_seconds = excluded.round_seconds,"
@@ -79,11 +81,11 @@ def session_end(ev, job, at, pv):
         " OR sessions.seconds IS NOT excluded.seconds",
         [ev["sessionId"], _int(ev["userId"]), job, pv, joined, left, seconds,
          _int(ev.get("afkSeconds")), _int(ev.get("practiceSeconds")),
-         _int(ev.get("roundSeconds")), _int(ev.get("rounds")), ev.get("reason") or "left"],
+         _int(ev.get("roundSeconds")), _int(ev.get("rounds")), ev.get("reason") or "left", game],
     )]
 
 
-def presence(ev, job, at, pv, now):
+def presence(ev, job, at, pv, now, game):
     players = [p for p in ev.get("players") or [] if isinstance(p, dict) and p.get("s")]
     players_json = json.dumps(players, separators=(",", ":"))
     ids_json = json.dumps([p["s"] for p in players])
@@ -109,27 +111,27 @@ def presence(ev, job, at, pv, now):
         ),
         # Heals a lost session_start.
         (
-            "INSERT INTO sessions (session_id, user_id, job_id, place_version, joined_at, private, studio)"
+            "INSERT INTO sessions (session_id, user_id, job_id, place_version, joined_at, private, studio, game)"
             " SELECT json_extract(value, '$.s'), json_extract(value, '$.u'), ?, ?,"
-            " json_extract(value, '$.t'), ?, ? FROM json_each(?) WHERE true"
+            " json_extract(value, '$.t'), ?, ?, ? FROM json_each(?) WHERE true"
             " ON CONFLICT(session_id) DO NOTHING",
-            [job, pv, private, studio, players_json],
+            [job, pv, private, studio, game, players_json],
         ),
         (
             "INSERT INTO servers (job_id, place_version, private, studio, max_players, first_seen,"
-            " last_seen, received_at, players_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " last_seen, received_at, players_json, game) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(job_id) DO UPDATE SET place_version = excluded.place_version,"
             " private = excluded.private, studio = excluded.studio,"
             " max_players = excluded.max_players, last_seen = excluded.last_seen,"
             " received_at = excluded.received_at, players_json = excluded.players_json,"
             " closed_at = NULL"
             " WHERE excluded.last_seen > servers.last_seen",
-            [job, pv, private, studio, _int(ev.get("maxPlayers")), at, at, now, players_json],
+            [job, pv, private, studio, _int(ev.get("maxPlayers")), at, at, now, players_json, game],
         ),
     ]
 
 
-def server_close(ev, job, at, pv, now):
+def server_close(ev, job, at, pv, now, game):
     return [
         (
             "UPDATE sessions SET left_at = MAX(joined_at, ?1), seconds = MAX(0, ?1 - joined_at),"
@@ -138,53 +140,53 @@ def server_close(ev, job, at, pv, now):
         ),
         (
             "INSERT INTO servers (job_id, place_version, first_seen, last_seen, received_at,"
-            " players_json, closed_at) VALUES (?, ?, ?, ?, ?, '[]', ?)"
+            " players_json, closed_at, game) VALUES (?, ?, ?, ?, ?, '[]', ?, ?)"
             " ON CONFLICT(job_id) DO UPDATE SET closed_at = excluded.closed_at, players_json = '[]'"
             " WHERE servers.closed_at IS NOT excluded.closed_at",
-            [job, pv, at, at, now, at],
+            [job, pv, at, at, now, at, game],
         ),
     ]
 
 
 # Field names for round events are guessed from common spellings; the raw events are
 # also kept in `events`, so a wrong guess can be backfilled.
-def round_start(ev, job, at, pv, round_id):
+def round_start(ev, job, at, pv, round_id, game):
     return [(
         "INSERT INTO rounds (round_id, job_id, place_version, private, studio, started_at, map,"
-        " players, hiders) VALUES (?1, ?2, ?3,"
+        " players, hiders, game) VALUES (?1, ?2, ?3,"
         " COALESCE((SELECT private FROM servers WHERE job_id = ?2), 0),"
-        " COALESCE((SELECT studio FROM servers WHERE job_id = ?2), 0), ?4, ?5, ?6, ?7)"
+        " COALESCE((SELECT studio FROM servers WHERE job_id = ?2), 0), ?4, ?5, ?6, ?7, ?8)"
         " ON CONFLICT(round_id) DO UPDATE SET started_at = excluded.started_at,"
         " map = excluded.map, players = excluded.players, hiders = excluded.hiders"
         " WHERE rounds.started_at IS NOT excluded.started_at OR rounds.map IS NOT excluded.map",
         [round_id, job, pv, at, _first(ev, "map", "mapName"),
-         _int(_first(ev, "players", "playerCount")), _int(_first(ev, "hiders", "hiderCount"))],
+         _int(_first(ev, "players", "playerCount")), _int(_first(ev, "hiders", "hiderCount")), game],
     )]
 
 
-def round_end(ev, job, at, pv, round_id):
+def round_end(ev, job, at, pv, round_id, game):
     duration = _int(_first(ev, "duration", "seconds"))
     started = at - duration if duration else at
     return [(
         "INSERT INTO rounds (round_id, job_id, place_version, private, studio, started_at,"
-        " ended_at, end_reason, winning_role) VALUES (?1, ?2, ?3,"
+        " ended_at, end_reason, winning_role, game) VALUES (?1, ?2, ?3,"
         " COALESCE((SELECT private FROM servers WHERE job_id = ?2), 0),"
-        " COALESCE((SELECT studio FROM servers WHERE job_id = ?2), 0), ?4, ?5, ?6, ?7)"
+        " COALESCE((SELECT studio FROM servers WHERE job_id = ?2), 0), ?4, ?5, ?6, ?7, ?8)"
         " ON CONFLICT(round_id) DO UPDATE SET ended_at = excluded.ended_at,"
         " end_reason = excluded.end_reason, winning_role = excluded.winning_role"
         " WHERE rounds.ended_at IS NOT excluded.ended_at",
         [round_id, job, pv, started, at, _first(ev, "reason", "endReason"),
-         _first(ev, "winningRole", "winner", "winners")],
+         _first(ev, "winningRole", "winner", "winners"), game],
     )]
 
 
-def store_event(ev, job, at, now, round_id):
+def store_event(ev, job, at, now, round_id, game):
     body = json.dumps(ev, separators=(",", ":"), sort_keys=True)
     key = hashlib.sha1(body.encode()).hexdigest()
     return [(
-        "INSERT INTO events (key, at, received_at, job_id, round_id, event, level, body)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING",
-        [key, at, now, job, round_id, ev["event"], ev.get("level") or "INFO", body],
+        "INSERT INTO events (key, at, received_at, job_id, round_id, event, level, body, game)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING",
+        [key, at, now, job, round_id, ev["event"], ev.get("level") or "INFO", body, game],
     )]
 
 
@@ -197,27 +199,31 @@ def statements_for(events: list, now: int, drop_info: set) -> tuple[list, int]:
             name, at = ev["event"], _int(ev["at"])
             if not isinstance(name, str) or at is None:
                 raise ValueError
-            job = ev.get("jobId") or ""
+            game = ev.get("game") or DEFAULT
+            if game not in GAMES:
+                raise ValueError
+            # Studio has no JobId. Two games sharing "" would close each other's test sessions.
+            job = ev.get("jobId") or ("" if game == DEFAULT else f"{game}-studio")
             pv = _int(ev.get("placeVersion"))
             # GameLoop's roundId is a counter per server (1, 2, 3...), so it is only unique with the job.
             round_id = f"{job}:{ev['roundId']}" if ev.get("roundId") is not None else None
             if name == "session_start":
-                out += session_start(ev, job, at, pv)
+                out += session_start(ev, job, at, pv, game)
             elif name == "session_end":
-                out += session_end(ev, job, at, pv)
+                out += session_end(ev, job, at, pv, game)
             elif name == "presence":
-                out += presence(ev, job, at, pv, now)
+                out += presence(ev, job, at, pv, now, game)
             elif name == "server_close":
-                out += server_close(ev, job, at, pv, now)
+                out += server_close(ev, job, at, pv, now, game)
             elif name == "round_start" and round_id:
-                out += round_start(ev, job, at, pv, round_id)
+                out += round_start(ev, job, at, pv, round_id, game)
             elif name == "round_end" and round_id:
-                out += round_end(ev, job, at, pv, round_id)
+                out += round_end(ev, job, at, pv, round_id, game)
 
             level = ev.get("level") or "INFO"
             if name in OWN_TABLE or (level == "INFO" and name in drop_info):
                 continue
-            out += store_event(ev, job, at, now, round_id)
+            out += store_event(ev, job, at, now, round_id, game)
         except (KeyError, TypeError, ValueError, AttributeError):
             skipped += 1
     return out, skipped

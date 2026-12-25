@@ -68,7 +68,7 @@ CLOUDFLARE                        ┌──────────────�
 3. **Cron.** Once a minute, the Worker marks servers closed if they stopped sending
    presence, closes their open sessions, and records the current CCU. Once a day it deletes
    old rows.
-4. **Read API.** `/api/live`, `/api/summary`, `/api/ccu`, `/api/top` and `/api/rounds`
+4. **Read API.** `/api/live`, `/api/summary`, `/api/ccu`, `/api/playtime`, `/api/top` and `/api/rounds`
    run SQL against D1 and return JSON. They only work with a valid Cloudflare Access JWT.
 5. **Dashboard.** One HTML page served by the same Worker. It calls the API and draws the
    charts itself.
@@ -88,11 +88,14 @@ CLOUDFLARE                        ┌──────────────�
 | Dashboard hosting | Workers **static assets**, served by the same Worker |
 | Dashboard | One HTML file, vanilla JS, charts drawn as SVG by hand, no framework |
 | Auth | Bearer token for `/ingest`, Cloudflare **Access** for the dashboard and `/api/*` |
-| Tooling | `pywrangler` / `wrangler`, uv, pytest (14 tests run the real SQL against sqlite3) |
+| Tooling | `pywrangler` / `wrangler`, uv, pytest (20 tests run the real SQL against sqlite3) |
 
 I don't use KV or R2. Everything is small enough to just live in D1.
 
 ## What it measures
+
+The pipeline takes data from more than one game, kept apart by a `game` column, and the
+dashboard has a picker to switch between them.
 
 What's working now:
 
@@ -100,6 +103,7 @@ What's working now:
   number is also the "playing now" badge at the top)
 - **Live servers and players**, including what each player is doing right now (lobby,
   hider, seeker, jailed, practice, AFK)
+- **Running average playtime**: the average session length so far, updated as sessions end
 - **Session length**: average, median, and a histogram (<1, 1-5, 5-15, 15-30, 30-60, 60+ min).
   Today's average is also a badge at the top. It only counts sessions that started since
   midnight UTC and have already ended, so right after midnight it's based on very few sessions.

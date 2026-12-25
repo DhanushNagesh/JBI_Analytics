@@ -2,6 +2,8 @@
 
 import json
 
+from games import DEFAULT, GAMES
+
 STALE_AFTER = 120
 # Sessions are assumed shorter than this, so range queries can use the joined_at index.
 MAX_SESSION = 86400
@@ -10,13 +12,16 @@ BUCKETS = [(60, "<1"), (300, "1-5"), (900, "5-15"), (1800, "15-30"), (3600, "30-
 
 class Filters:
     def __init__(self, q: dict):
+        self.game = q.get("game") or DEFAULT
+        if self.game not in GAMES:
+            raise ValueError("unknown game")
         self.private = q.get("private") == "1"
         self.studio = q.get("studio") == "1"
         v = q.get("version") or ""
         self.version = int(v) if v.isdigit() else None
 
     def clause(self, prefix=""):
-        parts, params = [], []
+        parts, params = [f"{prefix}game = ?"], [self.game]
         if not self.private:
             parts.append(f"{prefix}private = 0")
         if not self.studio:
@@ -113,16 +118,37 @@ async def ccu(db, q, now):
     frm, to = time_range(q, now)
     step = int(q["step"]) if q.get("step", "").isdigit() else 60
     step = max(60, step - step % 60)
+    game = Filters(q).game
+    table, gw, gp = ("ccu_minute", "", []) if game == DEFAULT else ("ccu_minute_game", "game = ? AND ", [game])
     sql = (
         "SELECT (minute - minute % ?) AS t, MAX(ccu) AS ccu, MAX(servers) AS servers"
-        " FROM ccu_minute WHERE minute >= ? AND minute < ? GROUP BY t ORDER BY t"
+        f" FROM {table} WHERE {gw}minute >= ? AND minute < ? GROUP BY t ORDER BY t"
     )
-    series = await db.all(sql, [step, frm, to])
+    series = await db.all(sql, [step] + gp + [frm, to])
     # Same window a day earlier, shifted forward so it lines up on the chart.
-    prev = await db.all(sql, [step, frm - 86400, to - 86400])
+    prev = await db.all(sql, [step] + gp + [frm - 86400, to - 86400])
     for r in prev:
         r["t"] += 86400
     return {"from": frm, "to": to, "step": step, "series": series, "previous": prev}
+
+
+async def playtime(db, q, now):
+    """Running average session length. Each point averages every session that started in the
+    range and had ended by then, so the last point equals summary's avgSeconds."""
+    frm, to = time_range(q, now)
+    where, fp = Filters(q).clause()
+    step = int(q["step"]) if q.get("step", "").isdigit() else 60
+    step = max(60, step - step % 60)
+    rows = await db.all(
+        "SELECT left_at - left_at % ? AS t, SUM(seconds) AS secs, COUNT(*) AS n FROM sessions"
+        " WHERE joined_at >= ? AND joined_at < ? AND left_at IS NOT NULL" + where + " GROUP BY t ORDER BY t",
+        [step, frm, to] + fp,
+    )
+    series, secs, n = [], 0, 0
+    for r in rows:
+        secs, n = secs + (r["secs"] or 0), n + r["n"]
+        series.append({"t": r["t"], "avgSeconds": round(secs / n), "sessions": n})
+    return {"from": frm, "to": to, "step": step, "series": series}
 
 
 async def top(db, q, now):
@@ -147,7 +173,8 @@ async def rounds(db, q, now):
     per_hour = await db.all("SELECT (started_at / 3600) * 3600 AS t, COUNT(*) AS n" + base + " GROUP BY t ORDER BY t", p)
     reasons = await db.all("SELECT COALESCE(end_reason, 'unfinished') AS reason, COUNT(*) AS n" + base + " GROUP BY reason ORDER BY n DESC", p)
     winners = await db.all("SELECT winning_role AS role, COUNT(*) AS n" + base + " AND winning_role IS NOT NULL GROUP BY role ORDER BY n DESC", p)
-    return {"from": frm, "to": to, "perHour": per_hour, "endReasons": reasons, "winningRoles": winners}
+    maps = await db.all("SELECT map, COUNT(*) AS n" + base + " AND map IS NOT NULL GROUP BY map ORDER BY n DESC LIMIT 20", p)
+    return {"from": frm, "to": to, "maps": maps, "perHour": per_hour, "endReasons": reasons, "winningRoles": winners}
 
 
 def delete_user_statements(user_id: int) -> list:

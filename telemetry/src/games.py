@@ -1,0 +1,5 @@
+"""The games that share this Worker. An event without a `game` field is from the first one,
+whose Log.luau predates the field."""
+
+DEFAULT = "jbi"
+GAMES = (DEFAULT, "band")  # band = Rushing or Dragging?
