@@ -223,6 +223,10 @@ def test_badges():
     ], day + 400)
     assert asyncio.run(api.badge(db, "ccu", day + 450))["message"] == "1"
     assert asyncio.run(api.badge(db, "playtime", day + 800))["message"] == "5m 45s"
+    ingest_batch(db, [start(1, "again", day + 900), {**start(8, "b8", day + 900), "game": "band", "jobId": "job-b"}], day + 900)
+    assert asyncio.run(api.badge(db, "players", day + 950))["message"] == "3"  # player 1 counts once
+    assert asyncio.run(api.badge(db, "players", day + 950, "band"))["message"] == "1"
+    assert asyncio.run(api.badge(db, "players", day + 86400 + 90000))["message"] == "0"
     with pytest.raises(KeyError):
         asyncio.run(api.badge(db, "revenue", day))
 
