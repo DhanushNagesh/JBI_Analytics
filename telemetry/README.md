@@ -63,7 +63,7 @@ sending, or its data is stored as `jan`.
 
 ## README badges
 
-`/badge/ccu`, `/badge/players` (different players since midnight UTC) and `/badge/playtime` are public and return Shields.io endpoint JSON. Each Worker
+`/badge/ccu`, `/badge/players` (different players since midnight UTC), `/badge/playtime` and `/badge/median` are public and return Shields.io endpoint JSON. Each Worker
 isolate caches them for 60 s, and Shields caches for 300 s on top of that.
 
 ## Budget (free tier)

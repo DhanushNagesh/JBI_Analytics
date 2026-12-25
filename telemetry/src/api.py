@@ -198,9 +198,10 @@ async def badge(db, metric, now, game=DEFAULT):
         s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
         return {"schemaVersion": 1, "label": "players today (UTC)", "color": "2a78d6",
                 "message": f"{s['uniquePlayers']:,}"}
-    if metric == "playtime":
-        # Sessions that started since UTC midnight and have ended, same as the dashboard's average.
+    if metric in ("playtime", "median"):
+        # Sessions that started since UTC midnight and have ended, same as the dashboard's average and median.
         s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
-        msg = _duration(s["avgSeconds"]) if s["avgSeconds"] is not None else "no sessions yet"
-        return {"schemaVersion": 1, "label": "avg session today (UTC)", "color": "2a78d6", "message": msg}
+        name, secs = ("avg", s["avgSeconds"]) if metric == "playtime" else ("median", s["medianSeconds"])
+        msg = _duration(secs) if secs is not None else "no sessions yet"
+        return {"schemaVersion": 1, "label": f"{name} session today (UTC)", "color": "2a78d6", "message": msg}
     raise KeyError(metric)
