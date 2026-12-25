@@ -190,10 +190,14 @@ def _duration(secs):
 
 
 async def badge(db, metric, now, game=DEFAULT):
-    """Shields.io endpoint JSON for the README. Public, so it only exposes two aggregate numbers."""
+    """Shields.io endpoint JSON for the README. Public, so it only exposes aggregate numbers."""
     if metric == "ccu":
         return {"schemaVersion": 1, "label": "playing now", "color": "2a78d6",
                 "message": str((await live(db, {"game": game}, now))["ccu"])}
+    if metric == "players":
+        s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
+        return {"schemaVersion": 1, "label": "players today (UTC)", "color": "2a78d6",
+                "message": f"{s['uniquePlayers']:,}"}
     if metric == "playtime":
         # Sessions that started since UTC midnight and have ended, same as the dashboard's average.
         s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
