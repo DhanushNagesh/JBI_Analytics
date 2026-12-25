@@ -334,3 +334,21 @@ def test_running_average_ends_at_the_summary_average():
     assert r["series"] == [{"t": m, "avgSeconds": 100, "sessions": 1}, {"t": m + 300, "avgSeconds": 250, "sessions": 2},
                            {"t": m + 900, "avgSeconds": 497, "sessions": 3}]
     assert asyncio.run(api.summary(db, rng, m + 3600))["avgSeconds"] == 497
+
+
+def test_retired_game_is_dropped_but_its_history_is_kept():
+    db = DB()
+    old = T0 - T0 % 86400 - 200 * 86400
+    band = {"game": "band", "jobId": "job-b"}
+    ingest_batch(db, [start(1, "s1", old), env("note", old), {**start(2, "b1", old), **band}, {**env("note", old + 1), **band}], old)
+    db.run([("INSERT INTO ccu_minute VALUES (?, 7, 1)", [old])])
+    retired = ("jan",)
+    now = T0 - T0 % 86400 + 30
+    stmts, skipped = ingest.statements_for([start(3, "s3", now), {**start(4, "b4", now), **band}], now, set(), retired)
+    assert skipped == 0
+    db.run(stmts)
+    db.run(cron.statements_for(now, retired))
+    assert {r["session_id"] for r in db.rows("SELECT session_id FROM sessions")} == {"s1", "b4"}
+    assert [r["game"] for r in db.rows("SELECT game FROM events")] == ["jan"]
+    assert db.rows("SELECT ccu FROM ccu_minute") == [{"ccu": 7}]
+    assert db.counts()["ccu_minute"] == 1 and len(db.rows("SELECT * FROM ccu_minute_game")) == 1

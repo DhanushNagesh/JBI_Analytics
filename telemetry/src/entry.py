@@ -10,6 +10,7 @@ from workers import Response, WorkerEntrypoint
 
 import api
 import cron
+import games
 import ingest
 
 
@@ -112,6 +113,7 @@ class Default(WorkerEntrypoint):
             return _text("forbidden", 403)
 
         q = dict(parse_qsl(url.query))
+        q.setdefault("game", games.CURRENT)
         if method == "GET" and path in API:
             try:
                 return _json(await API[path](db, q, now))
@@ -138,7 +140,7 @@ class Default(WorkerEntrypoint):
         except ingest.BadRequest as e:
             return _text(str(e), 400)
         drop = {s.strip() for s in str(self.env.DROP_INFO or "").split(",") if s.strip()}
-        stmts, skipped = ingest.statements_for(events, now, drop)
+        stmts, skipped = ingest.statements_for(events, now, drop, games.RETIRED)
         await db.batch(stmts)
         if skipped:
             print(f"ingest: skipped {skipped} malformed events")
@@ -148,7 +150,7 @@ class Default(WorkerEntrypoint):
         hit = _badges.get(metric)
         if hit is None or now - hit[0] >= BADGE_TTL:
             try:
-                hit = (now, await api.badge(db, metric, now))
+                hit = (now, await api.badge(db, metric, now, games.CURRENT))
             except KeyError:
                 return _text("not found", 404)
             _badges[metric] = hit
@@ -156,4 +158,4 @@ class Default(WorkerEntrypoint):
             "content-type": "application/json", "cache-control": f"public, max-age={BADGE_TTL}"})
 
     async def scheduled(self, controller, env=None, ctx=None):
-        await D1(self.env.DB).batch(cron.statements_for(int(time.time())))
+        await D1(self.env.DB).batch(cron.statements_for(int(time.time()), games.RETIRED))

@@ -47,8 +47,12 @@ Game side: set `ServerStorage.TelemetryEndpoint` to `https://…/ingest` and
 ## More than one game
 
 Every event can carry `"game"`. The known names are in `src/games.py`; an event without one is
-from `jan` (Just Act Natural), and an unknown one is skipped. Every `/api/*` route takes `?game=` (default `jan`),
-and the dashboard has a Game picker. The README badges only count `jan`.
+from `jan` (Just Act Natural), and an unknown one is skipped. Every `/api/*` route takes `?game=` (default `band`),
+and the dashboard has a Game picker. The README badges count `band`.
+
+`jan` is retired (`RETIRED` in `src/games.py`): its events are dropped, and its stored rows are
+kept past the usual 90 days. Dropping them does not save requests, only the game no longer
+sending does. To track it again, take it out of `RETIRED` and deploy.
 
 `band` is Rushing or Dragging?. For it a round is a song, `map` is the song's name and
 `winningRole` is the band's grade.

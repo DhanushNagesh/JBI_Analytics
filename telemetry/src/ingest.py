@@ -190,7 +190,7 @@ def store_event(ev, job, at, now, round_id, game):
     )]
 
 
-def statements_for(events: list, now: int, drop_info: set) -> tuple[list, int]:
+def statements_for(events: list, now: int, drop_info: set, retired=()) -> tuple[list, int]:
     """Returns (statements, skipped). Malformed events are skipped, not fatal: rejecting
     the batch would make Log drop every good event in it too."""
     out, skipped = [], 0
@@ -202,6 +202,8 @@ def statements_for(events: list, now: int, drop_info: set) -> tuple[list, int]:
             game = ev.get("game") or DEFAULT
             if game not in GAMES:
                 raise ValueError
+            if game in retired:
+                continue
             # Studio has no JobId. Two games sharing "" would close each other's test sessions.
             job = ev.get("jobId") or ("" if game == DEFAULT else f"{game}-studio")
             pv = _int(ev.get("placeVersion"))

@@ -88,7 +88,7 @@ CLOUDFLARE                        ┌──────────────�
 | Dashboard hosting | Workers **static assets**, served by the same Worker |
 | Dashboard | One HTML file, vanilla JS, charts drawn as SVG by hand, no framework |
 | Auth | Bearer token for `/ingest`, Cloudflare **Access** for the dashboard and `/api/*` |
-| Tooling | `pywrangler` / `wrangler`, uv, pytest (20 tests run the real SQL against sqlite3) |
+| Tooling | `pywrangler` / `wrangler`, uv, pytest (21 tests run the real SQL against sqlite3) |
 
 I don't use KV or R2. Everything is small enough to just live in D1.
 

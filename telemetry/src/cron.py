@@ -4,7 +4,7 @@ STALE_AFTER = 90
 DAY = 86400
 
 
-def minute_statements(now: int) -> list:
+def minute_statements(now: int, retired=()) -> list:
     stale = now - STALE_AFTER
     return [
         ("UPDATE servers SET closed_at = last_seen WHERE closed_at IS NULL AND last_seen < ?", [stale]),
@@ -19,6 +19,7 @@ def minute_statements(now: int) -> list:
             " AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.job_id = sessions.job_id AND s.closed_at IS NULL)",
             [stale],
         ),
+    ] + ([
         (
             "INSERT INTO ccu_minute (minute, ccu, servers)"
             " SELECT ?, COALESCE(SUM(json_array_length(players_json)), 0), COUNT(*)"
@@ -26,7 +27,7 @@ def minute_statements(now: int) -> list:
             " ON CONFLICT(minute) DO UPDATE SET ccu = excluded.ccu, servers = excluded.servers",
             [now - now % 60, DEFAULT],
         ),
-    ] + [
+    ] if DEFAULT not in retired else []) + [
         (
             "INSERT INTO ccu_minute_game (game, minute, ccu, servers)"
             " SELECT ?1, ?2, COALESCE(SUM(json_array_length(players_json)), 0), COUNT(*)"
@@ -34,23 +35,27 @@ def minute_statements(now: int) -> list:
             " ON CONFLICT(game, minute) DO UPDATE SET ccu = excluded.ccu, servers = excluded.servers",
             [game, now - now % 60],
         )
-        for game in GAMES if game != DEFAULT
+        for game in GAMES if game != DEFAULT and game not in retired
     ]
 
 
-def retention_statements(now: int) -> list:
-    return [
-        ("DELETE FROM sessions WHERE joined_at < ?", [now - 90 * DAY]),
-        ("DELETE FROM rounds WHERE started_at < ?", [now - 90 * DAY]),
-        ("DELETE FROM ccu_minute WHERE minute < ?", [now - 90 * DAY]),
-        ("DELETE FROM ccu_minute_game WHERE minute < ?", [now - 90 * DAY]),
-        ("DELETE FROM servers WHERE closed_at < ?", [now - 7 * DAY]),
-        ("DELETE FROM events WHERE at < ?", [now - 14 * DAY]),
+def retention_statements(now: int, retired=()) -> list:
+    """Deletes old rows, except those of retired games: nothing new replaces them."""
+    keep = "".join(" AND game != ?" for _ in retired)
+    stmts = [
+        (f"DELETE FROM {table} WHERE {col} < ?{keep}", [now - days * DAY, *retired])
+        for table, col, days in (
+            ("sessions", "joined_at", 90), ("rounds", "started_at", 90),
+            ("ccu_minute_game", "minute", 90), ("events", "at", 14),
+        )
     ]
+    if DEFAULT not in retired:
+        stmts.append(("DELETE FROM ccu_minute WHERE minute < ?", [now - 90 * DAY]))
+    return stmts + [("DELETE FROM servers WHERE closed_at < ?", [now - 7 * DAY])]
 
 
-def statements_for(now: int) -> list:
-    stmts = minute_statements(now)
+def statements_for(now: int, retired=()) -> list:
+    stmts = minute_statements(now, retired)
     if now % DAY < 60:
-        stmts += retention_statements(now)
+        stmts += retention_statements(now, retired)
     return stmts

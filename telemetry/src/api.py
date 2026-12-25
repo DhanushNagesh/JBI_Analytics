@@ -189,14 +189,14 @@ def _duration(secs):
     return f"{m}m {s:02d}s"
 
 
-async def badge(db, metric, now):
+async def badge(db, metric, now, game=DEFAULT):
     """Shields.io endpoint JSON for the README. Public, so it only exposes two aggregate numbers."""
     if metric == "ccu":
         return {"schemaVersion": 1, "label": "playing now", "color": "2a78d6",
-                "message": str((await live(db, {}, now))["ccu"])}
+                "message": str((await live(db, {"game": game}, now))["ccu"])}
     if metric == "playtime":
         # Sessions that started since UTC midnight and have ended, same as the dashboard's average.
-        s = await summary(db, {"from": str(now - now % 86400), "to": str(now)}, now)
+        s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
         msg = _duration(s["avgSeconds"]) if s["avgSeconds"] is not None else "no sessions yet"
         return {"schemaVersion": 1, "label": "avg session today (UTC)", "color": "2a78d6", "message": msg}
     raise KeyError(metric)
