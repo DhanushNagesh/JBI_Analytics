@@ -215,6 +215,7 @@ def test_badges():
     day = T0 - T0 % 86400
     empty = asyncio.run(api.badge(db, "playtime", day + 60))
     assert empty["message"] == "no sessions yet"
+    assert asyncio.run(api.badge(db, "median", day + 60))["message"] == "no sessions yet"
     ingest_batch(db, [
         start(1, "s1", day + 100), end(1, "s1", day + 100, day + 700),     # 10 min
         start(2, "s2", day + 200), end(2, "s2", day + 200, day + 290),     # 90 s
@@ -223,6 +224,9 @@ def test_badges():
     ], day + 400)
     assert asyncio.run(api.badge(db, "ccu", day + 450))["message"] == "1"
     assert asyncio.run(api.badge(db, "playtime", day + 800))["message"] == "5m 45s"
+    ingest_batch(db, [end(2, "s4", day + 100, day + 130)], day + 400)  # 30 s, 90 s, 10 min
+    med = asyncio.run(api.badge(db, "median", day + 800))
+    assert (med["label"], med["message"]) == ("median session today (UTC)", "1m 30s")
     ingest_batch(db, [start(1, "again", day + 900), {**start(8, "b8", day + 900), "game": "band", "jobId": "job-b"}], day + 900)
     assert asyncio.run(api.badge(db, "players", day + 950))["message"] == "3"  # player 1 counts once
     assert asyncio.run(api.badge(db, "players", day + 950, "band"))["message"] == "1"

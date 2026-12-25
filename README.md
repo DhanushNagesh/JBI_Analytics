@@ -5,7 +5,8 @@ dashboard is private (behind Cloudflare Access)
 15K+ Total Unique Players
 (![Players in game right now](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fccu&cacheSeconds=300)
 ![Total players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplayers&cacheSeconds=300)
-![Average session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplaytime&cacheSeconds=300))
+![Average session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplaytime&cacheSeconds=300)
+![Median session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fmedian&cacheSeconds=300))
 
 *These badges come from the live pipeline. They can be up to about 5 minutes old because
 Shields.io and GitHub both cache them.*
@@ -73,8 +74,8 @@ CLOUDFLARE                        ┌──────────────�
    run SQL against D1 and return JSON. They only work with a valid Cloudflare Access JWT.
 5. **Dashboard.** One HTML page served by the same Worker. It calls the API and draws the
    charts itself.
-6. **README badges.** `/badge/ccu`, `/badge/players` and `/badge/playtime` are the only public
-   read routes. They return three numbers in the JSON format Shields.io expects, and Shields turns that
+6. **README badges.** `/badge/ccu`, `/badge/players`, `/badge/playtime` and `/badge/median` are
+   the only public read routes. They return four numbers in the JSON format Shields.io expects, and Shields turns that
    into the badges at the top of this page.
 
 ## Tech stack
@@ -106,9 +107,9 @@ What's working now:
   hider, seeker, jailed, practice, AFK)
 - **Running average playtime**: the average session length so far, updated as sessions end
 - **Session length**: average, median, and a histogram (<1, 1-5, 5-15, 15-30, 30-60, 60+ min).
-  Today's average is also a badge at the top, next to how many different players have been in
-  the game today, so you can see how big the sample is. The average only counts sessions that started since
-  midnight UTC and have already ended, so right after midnight it's based on very few sessions.
+  Today's average and median are also badges at the top, next to how many different players have been in
+  the game today, so you can see how big the sample is. They only count sessions that started since
+  midnight UTC and have already ended, so right after midnight they're based on very few sessions.
 - **AFK share**: how much of total session time was spent AFK
 - **Playtime hours and unique players** for any time range
 - **Top players** by playtime, with sessions and rounds played
