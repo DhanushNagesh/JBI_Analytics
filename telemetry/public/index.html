@@ -44,6 +44,8 @@ input[type=number] { width: 90px; }
 .grid { display: grid; gap: 16px; }
 .cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .strip { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: center; }
+.strip.wide { grid-template-columns: auto minmax(0, 1fr); }
+@media (max-width: 700px) { .strip.wide { grid-template-columns: minmax(0, 1fr); } }
 .hero { font-size: 56px; font-weight: 600; line-height: 1; font-variant-numeric: proportional-nums; }
 .hero-label { color: var(--text-secondary); margin-bottom: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; }
@@ -86,6 +88,9 @@ section { margin-top: 16px; }
   </header>
 
   <div class="filters">
+    <label>Game
+      <select id="game"><option value="band">Rushing or Dragging?</option><option value="jan">Just Act Natural (stopped)</option></select>
+    </label>
     <label>Range
       <select id="range">
         <option value="today">Today</option><option value="24h">Last 24 h</option>
@@ -113,6 +118,17 @@ section { margin-top: 16px; }
   </div>
 
   <section class="card">
+    <div class="strip wide">
+      <div>
+        <div class="hero-label">Average playtime per session</div>
+        <div class="hero" id="avg">–</div>
+        <div class="muted" id="avg-sub"></div>
+      </div>
+      <div><h2 id="avg-title">Running average</h2><div class="chart" id="avg-chart"></div></div>
+    </div>
+  </section>
+
+  <section class="card">
     <h2 id="ccu-title">Concurrent players</h2>
     <div class="legend" id="ccu-legend"></div>
     <div class="chart" id="ccu-chart"></div>
@@ -123,18 +139,20 @@ section { margin-top: 16px; }
     <div class="tiles" id="summary-tiles"></div>
   </section>
 
-  <section class="card"><h2>Rounds started per hour</h2><div class="chart" id="rounds-chart"></div></section>
+  <section class="card"><h2 id="rounds-title">Rounds started per hour</h2><div class="chart" id="rounds-chart"></div></section>
 
   <section class="grid cols-2">
-    <div class="card"><h2>Round end reasons</h2><div id="reasons"></div></div>
-    <div class="card"><h2>Winning role</h2><div id="winners"></div></div>
+    <div class="card"><h2 id="reasons-title">Round end reasons</h2><div id="reasons"></div></div>
+    <div class="card"><h2 id="winners-title">Winning role</h2><div id="winners"></div></div>
   </section>
+
+  <section class="card" id="maps-card" hidden><h2>Songs played</h2><div id="maps"></div></section>
 
   <section class="grid cols-2">
     <div class="card"><h2>Session length <span class="muted">(ended sessions that started in range)</span></h2>
       <div class="chart" id="hist-chart"></div></div>
     <div class="card"><h2>Top players</h2>
-      <table><thead><tr><th>User</th><th class="num">Hours</th><th class="num">Sessions</th><th class="num">Rounds</th></tr></thead>
+      <table><thead><tr><th>User</th><th class="num">Hours</th><th class="num">Sessions</th><th class="num" id="top-rounds">Rounds</th></tr></thead>
       <tbody id="top"></tbody></table></div>
   </section>
 
@@ -163,7 +181,7 @@ const clock = (t, withDay) => new Date(t * 1000).toLocaleString([], withDay
 
 // Filters live in the URL so a view can be bookmarked.
 const params = new URLSearchParams(location.search);
-for (const id of ["range", "version"]) if (params.has(id)) $(id).value = params.get(id);
+for (const id of ["game", "range", "version"]) if (params.has(id)) $(id).value = params.get(id);
 for (const id of ["private", "studio"]) $(id).checked = params.get(id) === "1";
 const toLocalInput = (t) => new Date(t * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 if (params.has("from")) $("from").value = toLocalInput(+params.get("from"));
@@ -186,10 +204,20 @@ function range() {
 
 function filterQuery() {
   const q = new URLSearchParams();
+  q.set("game", $("game").value);
   if ($("private").checked) q.set("private", "1");
   if ($("studio").checked) q.set("studio", "1");
   if ($("version").value) q.set("version", $("version").value);
   return q;
+}
+
+function applyGame() {
+  const band = $("game").value === "band";
+  $("rounds-title").textContent = band ? "Songs started per hour" : "Rounds started per hour";
+  $("reasons-title").textContent = band ? "How songs end" : "Round end reasons";
+  $("winners-title").textContent = band ? "Band grade" : "Winning role";
+  $("top-rounds").textContent = band ? "Songs" : "Rounds";
+  $("maps-card").hidden = !band;
 }
 
 function syncUrl() {
@@ -233,7 +261,7 @@ function tooltip(el) {
   };
 }
 
-function lineChart(el, { series, prev, from, to, step }) {
+function lineChart(el, { series, prev, from, to, step, label = "Concurrent players over time", tipFor, joinGaps }) {
   const W = el.clientWidth || 800, H = 220, L = 36, R = 12, T = 8, B = 24;
   const max = niceMax(Math.max(1, ...series.map((d) => d.ccu), ...prev.map((d) => d.ccu)));
   const x = (t) => L + ((t - from) / (to - from)) * (W - L - R);
@@ -241,7 +269,7 @@ function lineChart(el, { series, prev, from, to, step }) {
   const path = (pts) => {
     let d = "", last = null;
     for (const p of pts) {  // break the line over gaps longer than two steps
-      d += (last == null || p.t - last > step * 2 ? "M" : "L") + x(p.t).toFixed(1) + "," + y(p.ccu).toFixed(1);
+      d += (last == null || (!joinGaps && p.t - last > step * 2) ? "M" : "L") + x(p.t).toFixed(1) + "," + y(p.ccu).toFixed(1);
       last = p.t;
     }
     return d;
@@ -251,7 +279,7 @@ function lineChart(el, { series, prev, from, to, step }) {
   const xt = []; const nX = Math.max(2, Math.floor((W - L - R) / 110));
   for (let i = 0; i <= nX; i++) xt.push(from + (span * i) / nX);
   const lastPt = series[series.length - 1];
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Concurrent players over time">
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(label)}">
     ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>
       <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${nf.format(v)}</text>`).join("")}
     ${xt.map((t, i) => `<text x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === nX ? "end" : "middle"}">${clock(t, multiDay)}</text>`).join("")}
@@ -278,7 +306,7 @@ function lineChart(el, { series, prev, from, to, step }) {
     xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
     dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("visibility", "visible");
     const pv = prevBy.get(best.t);
-    tip.show(`${clock(best.t, multiDay)}<br><b>${nf.format(best.ccu)}</b> players · ${best.servers} servers` +
+    tip.show(tipFor ? `${clock(best.t, multiDay)}<br>${tipFor(best)}` : `${clock(best.t, multiDay)}<br><b>${nf.format(best.ccu)}</b> players · ${best.servers} servers` +
       (pv != null ? `<br><span class="muted">Day before: ${nf.format(pv)}</span>` : ""),
       (px / W) * r.width, (py / H) * r.height);
   });
@@ -328,10 +356,11 @@ function tile(label, value, sub = "") {
 async function loadLive() {
   const d = await get("/api/live");
   $("ccu").textContent = nf.format(d.ccu);
-  const s = d.states, inRound = s.hider + s.seeker + s.jailed;
+  const s = d.states, band = $("game").value === "band";
+  const inRound = band ? s.playing || 0 : s.hider + s.seeker + s.jailed;
   $("live-tiles").innerHTML =
     tile("Servers up", nf.format(d.servers.length)) +
-    tile("In a round", nf.format(inRound), `${s.hider} hiding · ${s.seeker} seeking · ${s.jailed} jailed`) +
+    tile(band ? "In the band" : "In a round", nf.format(inRound), band ? "" : `${s.hider} hiding · ${s.seeker} seeking · ${s.jailed} jailed`) +
     tile("In lobby", nf.format(s.lobby + s.practice), s.practice ? `${s.practice} practising` : "") +
     tile("AFK", nf.format(s.afk)) +
     tile("Last data", d.lastData ? ago(d.lastData, d.now) : "none");
@@ -354,8 +383,9 @@ async function loadRange() {
   const step = span <= 6 * 3600 ? 60 : span <= 2 * 86400 ? 300 : span <= 8 * 86400 ? 1800 : 3600;
   const multiDay = span > 86400 * 1.5;
   const rq = { from: r.from, to: r.to };
-  const [ccu, sum, top, rounds] = await Promise.all([
+  const [ccu, sum, top, rounds, play] = await Promise.all([
     get("/api/ccu", { ...rq, step }), get("/api/summary", rq), get("/api/top", { ...rq, limit: 15 }), get("/api/rounds", rq),
+    get("/api/playtime", { ...rq, step }),
   ]);
 
   const showPrev = span <= 86400 + 60;
@@ -367,6 +397,15 @@ async function loadRange() {
   const label = { today: "Today", "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days" }[$("range").value]
     || `${clock(r.from, true)} – ${clock(r.to, true)}`;
   $("summary-title").textContent = label;
+  $("avg").textContent = dur(sum.avgSeconds);
+  $("avg-sub").textContent = `${nf.format(sum.closedSessions)} ended sessions` +
+    (sum.uniquePlayers ? ` · ${dur((sum.hours * 3600) / sum.uniquePlayers)} per player` : "");
+  $("avg-title").textContent = `Running average, minutes (${label.toLowerCase()})`;
+  // The average holds until another session ends, so carry the average to the right edge.
+  const pts = play.series.map((p) => ({ ...p, t: Math.max(p.t, r.from), ccu: p.avgSeconds / 60 }));
+  if (pts.length) pts.push({ ...pts[pts.length - 1], t: r.to });
+  lineChart($("avg-chart"), { series: pts, prev: [], from: r.from, to: r.to, step, joinGaps: true,
+    label: "Running average session length", tipFor: (p) => `<b>${dur(p.avgSeconds)}</b> average · ${nf.format(p.sessions)} sessions` });
   $("summary-tiles").innerHTML =
     tile("Hours played", nf.format(sum.hours), sum.openSessions ? `includes ${sum.openSessions} live sessions` : "") +
     tile("Unique players", nf.format(sum.uniquePlayers)) +
@@ -386,6 +425,7 @@ async function loadRange() {
   }
   columnChart($("rounds-chart"), hours, { label: "Rounds started per hour" });
   hbars($("reasons"), rounds.endReasons.map((x) => ({ label: x.reason, n: x.n })));
+  hbars($("maps"), rounds.maps.map((x) => ({ label: x.map, n: x.n })));
   hbars($("winners"), rounds.winningRoles.map((x) => ({ label: x.role, n: x.n })));
 
   $("top").innerHTML = top.players.length ? top.players.map((p) => `<tr>
@@ -410,10 +450,14 @@ function scheduleRange() {
   rangeTimer = setTimeout(scheduleRange, every);
 }
 
+// Place versions are numbered per game, so a version filter means nothing after a switch.
+$("game").addEventListener("change", () => { $("version").value = ""; applyGame(); refilter(); });
+
 function refilter() { syncUrl(); run(loadLive); scheduleRange(); }
 for (const id of ["range", "private", "studio", "version", "from", "to"]) $(id).addEventListener("change", refilter);
 window.addEventListener("resize", () => { clearTimeout(window._rs); window._rs = setTimeout(() => run(loadRange), 200); });
 
+applyGame();
 syncUrl();
 run(loadLive);
 setInterval(() => { if (!document.hidden) run(loadLive); }, 15_000);

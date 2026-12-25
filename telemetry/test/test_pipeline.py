@@ -178,8 +178,8 @@ def test_ccu_minute_counts_public_non_studio_only():
 
 
 def test_retention_runs_at_utc_midnight_only():
-    assert len(cron.statements_for(T0 - T0 % 86400 + 30)) == 8
-    assert len(cron.statements_for(T0 - T0 % 86400 + 90)) == 3
+    assert len(cron.statements_for(T0 - T0 % 86400 + 30)) == 10
+    assert len(cron.statements_for(T0 - T0 % 86400 + 90)) == 4
 
 
 def test_live_and_summary():
@@ -263,3 +263,92 @@ def test_round_ids_are_per_server():
     assert set(rows) == {"job-a:1", "job-b:1"}
     assert (rows["job-a:1"]["map"], rows["job-a:1"]["winning_role"], rows["job-a:1"]["started_at"]) == ("Mall", "Hider", T0)
     assert rows["job-b:1"]["ended_at"] is None
+
+
+def test_games_do_not_mix():
+    db = DB()
+    m = T0 - T0 % 60
+    band = {"game": "band", "jobId": "job-b"}
+    ingest_batch(db, [
+        start(1, "s1", m), pres(m + 10, [(1, "s1", m, "hider")]), env("round_start", m + 5, roundId=1, map="Mall"),
+        {**start(1, "b1", m), **band}, {**start(2, "b2", m), **band},
+        {**pres(m + 10, [(1, "b1", m, "playing"), (2, "b2", m, "lobby"), (3, "b3", m, "afk")]), **band},
+        {**env("round_start", m + 5, roundId=1, map="Ode to Joy", players=1), **band},
+        {**env("round_end", m + 20, roundId=1, reason="finished", winningRole="A"), **band},
+        {**env("song_result", m + 20, roundId=1, userId=1, score=91), **band},
+        {**end(2, "b2", m, m + 25), **band},
+    ], m + 26)
+    db.run(cron.statements_for(m + 30))
+    now, rng = m + 60, {"from": m - 60, "to": m + 60}
+
+    def call(fn, **kw):
+        return asyncio.run(fn(db, q(**rng, **kw), now))
+
+    assert call(api.live)["ccu"] == 1
+    assert call(api.live, game="band")["states"]["playing"] == 1
+    assert call(api.summary)["sessions"] == 1
+    assert call(api.summary, game="band")["sessions"] == 3  # b3 healed from presence
+    assert [p["userId"] for p in call(api.top)["players"]] == [1]
+    assert call(api.rounds)["maps"] == [{"map": "Mall", "n": 1}]
+    r = call(api.rounds, game="band")
+    assert (r["maps"], r["winningRoles"]) == ([{"map": "Ode to Joy", "n": 1}], [{"role": "A", "n": 1}])
+    assert [x["ccu"] for x in call(api.ccu)["series"]] == [1]
+    assert [x["ccu"] for x in call(api.ccu, game="band")["series"]] == [3]
+    assert asyncio.run(api.badge(db, "ccu", now))["message"] == "1"
+    assert {e["event"]: e["game"] for e in db.rows("SELECT * FROM events WHERE job_id = 'job-b'")}["song_result"] == "band"
+    with pytest.raises(ValueError):
+        call(api.live, game="nope")
+
+
+def test_unknown_game_is_skipped():
+    db = DB()
+    assert ingest_batch(db, [{**start(1, "s1", T0), "game": "nope"}, {**start(2, "s2", T0), "game": ["x"]}], T0) == 2
+    assert db.counts()["sessions"] == 0
+
+
+def test_studio_sessions_of_two_games_do_not_close_each_other():
+    db = DB()
+    ingest_batch(db, [{**start(1, "s1", T0), "jobId": ""}, {**pres(T0 + 5, [(1, "s1", T0, "lobby")]), "jobId": ""},
+                      {**pres(T0 + 10, [(1, "b1", T0, "lobby")]), "jobId": "", "game": "band"}], T0 + 10)
+    assert db.rows("SELECT COUNT(*) AS n FROM sessions WHERE left_at IS NULL") == [{"n": 2}]
+
+
+def test_migration_keeps_existing_rows_as_jan():
+    c = sqlite3.connect(":memory:")
+    ms = sorted((ROOT / "migrations").glob("*.sql"))
+    for m in ms[:2]:
+        c.executescript(m.read_text())
+    c.execute("INSERT INTO sessions (session_id, user_id, job_id, joined_at) VALUES ('old', 1, 'j', 1)")
+    for m in ms[2:]:
+        c.executescript(m.read_text())
+    assert c.execute("SELECT game FROM sessions").fetchall() == [("jan",)]
+
+
+def test_running_average_ends_at_the_summary_average():
+    db = DB()
+    m = T0 - T0 % 3600
+    ingest_batch(db, [end(1, "a", m, m + 100), end(2, "b", m, m + 400), end(3, "c", m + 10, m + 1000),
+                      start(4, "open", m + 20), {**end(5, "x", m, m + 50), "game": "band"}], m + 1000)
+    rng = q(**{"from": m, "to": m + 3600, "step": 300})
+    r = asyncio.run(api.playtime(db, rng, m + 3600))
+    assert r["series"] == [{"t": m, "avgSeconds": 100, "sessions": 1}, {"t": m + 300, "avgSeconds": 250, "sessions": 2},
+                           {"t": m + 900, "avgSeconds": 497, "sessions": 3}]
+    assert asyncio.run(api.summary(db, rng, m + 3600))["avgSeconds"] == 497
+
+
+def test_retired_game_is_dropped_but_its_history_is_kept():
+    db = DB()
+    old = T0 - T0 % 86400 - 200 * 86400
+    band = {"game": "band", "jobId": "job-b"}
+    ingest_batch(db, [start(1, "s1", old), env("note", old), {**start(2, "b1", old), **band}, {**env("note", old + 1), **band}], old)
+    db.run([("INSERT INTO ccu_minute VALUES (?, 7, 1)", [old])])
+    retired = ("jan",)
+    now = T0 - T0 % 86400 + 30
+    stmts, skipped = ingest.statements_for([start(3, "s3", now), {**start(4, "b4", now), **band}], now, set(), retired)
+    assert skipped == 0
+    db.run(stmts)
+    db.run(cron.statements_for(now, retired))
+    assert {r["session_id"] for r in db.rows("SELECT session_id FROM sessions")} == {"s1", "b4"}
+    assert [r["game"] for r in db.rows("SELECT game FROM events")] == ["jan"]
+    assert db.rows("SELECT ccu FROM ccu_minute") == [{"ccu": 7}]
+    assert db.counts()["ccu_minute"] == 1 and len(db.rows("SELECT * FROM ccu_minute_game")) == 1
