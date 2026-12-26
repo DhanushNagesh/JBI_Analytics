@@ -6,6 +6,8 @@ import json
 import pathlib
 import sqlite3
 import sys
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -14,6 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import api  # noqa: E402
 import cron  # noqa: E402
+import daytime  # noqa: E402
 import ingest  # noqa: E402
 
 T0 = 1_790_000_000
@@ -212,7 +215,7 @@ def test_live_and_summary():
 
 def test_badges():
     db = DB()
-    day = T0 - T0 % 86400
+    day = daytime.day_start(T0)
     empty = asyncio.run(api.badge(db, "playtime", day + 60))
     assert empty["message"] == "no sessions yet"
     assert asyncio.run(api.badge(db, "median", day + 60))["message"] == "no sessions yet"
@@ -226,7 +229,7 @@ def test_badges():
     assert asyncio.run(api.badge(db, "playtime", day + 800))["message"] == "5m 45s"
     ingest_batch(db, [end(2, "s4", day + 100, day + 130)], day + 400)  # 30 s, 90 s, 10 min
     med = asyncio.run(api.badge(db, "median", day + 800))
-    assert (med["label"], med["message"]) == ("median session today (UTC)", "1m 30s")
+    assert (med["label"], med["message"]) == ("median session today (PT)", "1m 30s")
     ingest_batch(db, [start(1, "again", day + 900), {**start(8, "b8", day + 900), "game": "band", "jobId": "job-b"}], day + 900)
     assert asyncio.run(api.badge(db, "players", day + 950))["message"] == "3"  # player 1 counts once
     assert asyncio.run(api.badge(db, "players", day + 950, "band"))["message"] == "1"
@@ -360,3 +363,29 @@ def test_retired_game_is_dropped_but_its_history_is_kept():
     assert [r["game"] for r in db.rows("SELECT game FROM events")] == ["jan"]
     assert db.rows("SELECT ccu FROM ccu_minute") == [{"ccu": 7}]
     assert db.counts()["ccu_minute"] == 1 and len(db.rows("SELECT * FROM ccu_minute_game")) == 1
+
+
+def test_day_starts_at_pacific_midnight_all_year():
+    la = ZoneInfo("America/Los_Angeles")
+    start = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp())
+    for t in range(start, start + 4 * 366 * 86400, 1800):
+        local = datetime.fromtimestamp(t, la)
+        assert daytime.day_start(t) == int(local.replace(hour=0, minute=0, second=0, fold=0).timestamp()), local
+
+
+def test_retention_query_uses_pacific_days():
+    db = DB()
+    la = ZoneInfo("America/Los_Angeles")
+    band = {"game": "band"}
+
+    def at(*a):
+        return int(datetime(*a, tzinfo=la).timestamp())
+
+    for i, (uid, t) in enumerate([
+        (1, at(2026, 12, 25, 15)), (1, at(2026, 12, 25, 23)),  # both sides of UTC midnight, one Pacific day
+        (2, at(2026, 12, 25, 23)), (2, at(2026, 12, 26, 1)),   # back the next Pacific day
+        (3, at(2027, 7, 1, 23, 30)), (3, at(2027, 7, 2, 0, 30)),  # summer time
+    ]):
+        ingest_batch(db, [{**start(uid, f"r{i}", t), **band}], t)
+    rows = db.rows((ROOT / "queries/retention.sql").read_text())
+    assert [(r["cohort_day"], r["new_players"], r["d1_pct"]) for r in rows] == [("2026-12-25", 2, 50.0), ("2027-07-01", 1, 100.0)]

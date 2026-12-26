@@ -109,7 +109,7 @@ What's working now:
 - **Session length**: average, median, and a histogram (<1, 1-5, 5-15, 15-30, 30-60, 60+ min).
   Today's average and median are also badges at the top, next to how many different players have been in
   the game today, so you can see how big the sample is. They only count sessions that started since
-  midnight UTC and have already ended, so right after midnight they're based on very few sessions.
+  midnight Pacific time and have already ended, so right after midnight they're based on very few sessions.
 - **AFK share**: how much of total session time was spent AFK
 - **Playtime hours and unique players** for any time range
 - **Top players** by playtime, with sessions and rounds played
@@ -181,7 +181,11 @@ later:
 
 ```sql
 WITH days AS (
-  SELECT DISTINCT user_id, joined_at / 86400 AS day      -- UTC day number
+  -- Pacific day number. PDT runs from the second Sunday of March to the first Sunday of November.
+  SELECT DISTINCT user_id, (joined_at - CASE
+    WHEN joined_at >= unixepoch(strftime('%Y', joined_at, 'unixepoch') || '-03-01', 'weekday 0', '+7 days', '+10 hours')
+     AND joined_at <  unixepoch(strftime('%Y', joined_at, 'unixepoch') || '-11-01', 'weekday 0', '+9 hours')
+    THEN 25200 ELSE 28800 END) / 86400 AS day
   FROM sessions
   WHERE private = 0 AND studio = 0
 ),
@@ -201,8 +205,8 @@ ORDER BY c.first_day;
 ```
 
 So if 40 players were first seen on Oct 1 and 12 of them had any session on Oct 2, D1 for
-that cohort is 30%. This uses UTC days, so a player who plays at 11 PM and again at 1 AM
-Pacific counts as coming back the next day. Roblox's own retention probably works
+that cohort is 30%. This uses Pacific days, so a player who plays at 11 PM and again at 1 AM
+counts as coming back the next day. Roblox's own retention probably works
 differently, so I wouldn't compare the two numbers directly.
 
 Session length is simpler. The dashboard takes `seconds` from sessions that started in the

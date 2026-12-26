@@ -3,9 +3,13 @@
 -- "First day" is the first day this pipeline saw the player, not their first visit ever.
 -- Cohorts younger than 7 days show 0 for D7 because day 7 hasn't happened yet.
 WITH days AS (
-  SELECT DISTINCT user_id, joined_at / 86400 AS day
+  -- Pacific day number. PDT runs from the second Sunday of March to the first Sunday of November.
+  SELECT DISTINCT user_id, (joined_at - CASE
+    WHEN joined_at >= unixepoch(strftime('%Y', joined_at, 'unixepoch') || '-03-01', 'weekday 0', '+7 days', '+10 hours')
+     AND joined_at <  unixepoch(strftime('%Y', joined_at, 'unixepoch') || '-11-01', 'weekday 0', '+9 hours')
+    THEN 25200 ELSE 28800 END) / 86400 AS day
   FROM sessions
-  WHERE private = 0 AND studio = 0 AND game = 'jan'   -- or 'band'
+  WHERE private = 0 AND studio = 0 AND game = 'band'   -- or 'jan'
 ),
 cohort AS (
   SELECT user_id, MIN(day) AS first_day FROM days GROUP BY user_id
