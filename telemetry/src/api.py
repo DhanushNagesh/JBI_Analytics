@@ -2,6 +2,7 @@
 
 import json
 
+from daytime import day_start
 from games import DEFAULT, GAMES
 
 STALE_AFTER = 120
@@ -195,13 +196,13 @@ async def badge(db, metric, now, game=DEFAULT):
         return {"schemaVersion": 1, "label": "playing now", "color": "2a78d6",
                 "message": str((await live(db, {"game": game}, now))["ccu"])}
     if metric == "players":
-        s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
-        return {"schemaVersion": 1, "label": "players today (UTC)", "color": "2a78d6",
+        s = await summary(db, {"game": game, "from": str(day_start(now)), "to": str(now)}, now)
+        return {"schemaVersion": 1, "label": "players today (PT)", "color": "2a78d6",
                 "message": f"{s['uniquePlayers']:,}"}
     if metric in ("playtime", "median"):
-        # Sessions that started since UTC midnight and have ended, same as the dashboard's average and median.
-        s = await summary(db, {"game": game, "from": str(now - now % 86400), "to": str(now)}, now)
+        # Sessions that started since midnight Pacific and have ended, same as the dashboard's average and median.
+        s = await summary(db, {"game": game, "from": str(day_start(now)), "to": str(now)}, now)
         name, secs = ("avg", s["avgSeconds"]) if metric == "playtime" else ("median", s["medianSeconds"])
         msg = _duration(secs) if secs is not None else "no sessions yet"
-        return {"schemaVersion": 1, "label": f"{name} session today (UTC)", "color": "2a78d6", "message": msg}
+        return {"schemaVersion": 1, "label": f"{name} session today (PT)", "color": "2a78d6", "message": msg}
     raise KeyError(metric)
