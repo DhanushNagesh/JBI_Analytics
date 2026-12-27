@@ -51,6 +51,12 @@ def retention_statements(now: int, retired=()) -> list:
     ]
     if DEFAULT not in retired:
         stmts.append(("DELETE FROM ccu_minute WHERE minute < ?", [now - 90 * DAY]))
+    # Kept for as long as the player has visits, or somebody coming back would count as new.
+    stmts.append((
+        "DELETE FROM first_songs WHERE at < ?"
+        " AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = first_songs.user_id AND s.game = first_songs.game)",
+        [now - 90 * DAY],
+    ))
     return stmts + [("DELETE FROM servers WHERE closed_at < ?", [now - 7 * DAY])]
 
 

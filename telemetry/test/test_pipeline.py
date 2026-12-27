@@ -184,7 +184,7 @@ def test_ccu_minute_counts_public_non_studio_only():
 
 
 def test_retention_runs_at_utc_midnight_only():
-    assert len(cron.statements_for(T0 - T0 % 86400 + 30)) == 10
+    assert len(cron.statements_for(T0 - T0 % 86400 + 30)) == 11
     assert len(cron.statements_for(T0 - T0 % 86400 + 90)) == 4
 
 
@@ -448,6 +448,17 @@ def test_songs_per_visit_badge():
     assert ask(day + 1500) == "1.0 (3 visits)"
 
 
+def test_first_songs_go_when_the_players_visits_do():
+    db = DB()
+    now = T0 - T0 % 86400 + 30
+    old, band = now - 100 * 86400, {"game": "band", "jobId": "job-b"}
+    ingest_batch(db, [song("song_result", 1, old), song("song_result", 2, old), {**end(1, "a", old, old + 60), **band},
+                      {**end(2, "b", old, old + 60), **band}, {**end(2, "c", now - 86400, now - 86000), **band}], now)
+    db.run([api.new_first_songs("band")])
+    db.run(cron.statements_for(now))
+    assert db.rows("SELECT user_id FROM first_songs") == [{"user_id": 2}]
+
+
 def test_song_badges_use_their_indexes():
     db = DB()
     plans = []
@@ -462,7 +473,7 @@ def test_song_badges_use_their_indexes():
     asyncio.run(Explain().all(*api.new_first_songs("band")))
     assert "first_songs_at" in plans[0]
     assert "events_at" in plans[1] and "sessions_user" in plans[1] and "sessions_joined" in plans[1]
-    assert "events_at" in plans[2]
+    assert "SEARCH events USING INDEX" in plans[2]
     assert not any("SCAN" in p.replace("SCAN CONSTANT ROW", "") for p in plans), plans
 
 
