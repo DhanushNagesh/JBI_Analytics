@@ -8,7 +8,7 @@ dashboard is private (behind Cloudflare Access)
 ![Average session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplaytime&cacheSeconds=300)
 ![Median session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fmedian&cacheSeconds=300)
 ![New players who finished their first song today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Ffirst-song&cacheSeconds=300)
-![Songs finished per visit today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fsongs&cacheSeconds=300)
+![Songs finished per visit today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fsongs&cacheSeconds=300))
 
 *These badges come from the live pipeline. They can be up to about 5 minutes old because
 Shields.io and GitHub both cache them. The two about songs are worked out every 30 minutes.*
