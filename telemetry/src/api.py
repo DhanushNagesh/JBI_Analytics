@@ -253,3 +253,32 @@ async def badge(db, metric, now, game=DEFAULT):
         msg = f"{r['songs'] / r['visits']:.1f} ({r['visits']:,} visits)" if r["visits"] else "no visits yet"
         return {"schemaVersion": 1, "label": "songs finished per visit today (PT)", "color": "2a78d6", "message": msg}
     raise KeyError(metric)
+
+
+STORED_BADGES = ("first-song", "songs")
+REFRESH = 1800
+
+
+async def refresh_badges(db, now, game):
+    """Called by the cron every minute. Works out each stored badge when it is 30 minutes old,
+    or left over from yesterday."""
+    rows = await db.all("SELECT metric, at FROM badge_cache WHERE game = ?", [game])
+    tried = {r["metric"]: r["at"] for r in rows}
+    for metric in STORED_BADGES:
+        at = tried.get(metric, 0)
+        if now - at < REFRESH and at >= day_start(now):
+            continue
+        # Noted before the work, so one that keeps failing costs a try every 30 minutes, not every minute.
+        await db.batch([(
+            "INSERT INTO badge_cache (game, metric, at) VALUES (?, ?, ?)"
+            " ON CONFLICT(game, metric) DO UPDATE SET at = excluded.at", [game, metric, now],
+        )])
+        body = json.dumps(await badge(db, metric, now, game))
+        await db.batch([("UPDATE badge_cache SET body = ? WHERE game = ? AND metric = ?", [body, game, metric])])
+
+
+async def stored_badge(db, metric, game):
+    rows = await db.all("SELECT body FROM badge_cache WHERE game = ? AND metric = ?", [game, metric])
+    if rows and rows[0]["body"]:
+        return json.loads(rows[0]["body"])
+    return {"schemaVersion": 1, "label": metric, "color": "9f9f9f", "message": "not counted yet"}

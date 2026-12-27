@@ -64,7 +64,8 @@ sending, or its data is stored as `jan`.
 ## README badges
 
 `/badge/ccu`, `/badge/players` (different players since midnight Pacific time), `/badge/playtime`, `/badge/median`, `/badge/first-song` and `/badge/songs` are public and return Shields.io endpoint JSON. Each Worker
-isolate caches them for 60 s (the two song badges for 300 s, because they read more rows), and Shields caches for 300 s on top of that.
+isolate caches them for 60 s, and Shields caches for 300 s on top of that. The two song badges read ~20k rows, so
+the cron works them out every 30 minutes and keeps the answer in `badge_cache`. Opening the README never runs those queries.
 
 ## Budget (free tier)
 

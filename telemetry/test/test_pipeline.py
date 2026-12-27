@@ -44,6 +44,9 @@ class DB:
     async def all(self, sql, params=()):
         return [dict(r) for r in self.c.execute(sql, d1_params(params))]
 
+    async def batch(self, stmts):
+        self.run(stmts)
+
     def rows(self, sql, params=()):
         return [dict(r) for r in self.c.execute(sql, params)]
 
@@ -451,3 +454,35 @@ def test_song_badges_use_their_indexes():
     assert "events_song_at" in plans[0] and "events_song_user" in plans[0] and "sessions_user" in plans[0]
     assert "events_song_user" in plans[1] and "sessions_joined" in plans[1]
     assert not any("SCAN e" in p or "SCAN p" in p or "SCAN s" in p for p in plans), plans
+
+
+def test_song_badges_are_worked_out_every_half_hour(monkeypatch):
+    db = DB()
+    day = daytime.day_start(T0)
+    runs, real = [], api.badge
+
+    async def counted(db, metric, now, game):
+        runs.append((metric, now - day))
+        if now == day + 7200:
+            raise RuntimeError
+        return await real(db, metric, now, game)
+
+    monkeypatch.setattr(api, "badge", counted)
+    show = lambda: asyncio.run(api.stored_badge(db, "first-song", "band"))["message"]
+    tick = lambda now: asyncio.run(api.refresh_badges(db, now, "band"))
+    assert show() == "not counted yet"
+    ingest_batch(db, [song("song_result", 1, day + 100)], day + 200)
+    for now in range(day + 600, day + 600 + 1800, 60):
+        tick(now)
+    assert runs == [("first-song", 600), ("songs", 600)]
+    assert show() == "100% of 1 new players"
+    ingest_batch(db, [song("song_left", 2, day + 700)], day + 800)
+    tick(day + 2400)
+    assert (len(runs), show()) == (4, "50% of 2 new players")
+    with pytest.raises(RuntimeError):
+        tick(day + 7200)
+    tick(day + 7260)  # the one that failed waits its half hour, the other one runs
+    assert runs[4:] == [("first-song", 7200), ("songs", 7260)] and show() == "50% of 2 new players"
+    tick(day + 86400 - 60)
+    tick(day + 86400)  # a new day doesn't wait
+    assert runs[-1] == ("songs", 86400) and show() == "no songs yet"
