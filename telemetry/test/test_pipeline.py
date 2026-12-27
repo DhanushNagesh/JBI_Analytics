@@ -109,7 +109,7 @@ def test_replayed_batch_changes_nothing():
     ingest_batch(db, batch, T0 + 62)
     assert (db.counts(), db.rows("SELECT * FROM sessions")) == first[:2]
     assert db.rows("SELECT received_at FROM servers")[0]["received_at"] == T0 + 61
-    assert db.counts()["events"] == 2  # round_start + hider_tagged; shot dropped
+    assert db.counts()["events"] == 1  # hider_tagged; round_start goes in rounds, shot is dropped
 
 
 def test_malformed_events_are_skipped_not_fatal():
@@ -255,13 +255,14 @@ def test_rounds_and_delete_user():
     db = DB()
     ingest_batch(db, [pres(T0, [(1, "s1", T0, "lobby")]),
                       env("round_start", T0 + 10, roundId="r1", map="Mall"),
-                      env("round_end", T0 + 200, roundId="r1", reason="all_tagged", winningRole="seeker"),
+                      env("round_end", T0 + 200, roundId="r1", reason="all_tagged", winningRole="seeker", joined=3),
                       env("round_end", T0 + 400, roundId="r2", reason="timer", winningRole="hider", duration=180),
                       env("error_thing", T0 + 5, level="ERROR", userId=1), start(1, "s1", T0)], T0 + 400)
     r = asyncio.run(api.rounds(db, q(**{"from": T0 - 3600, "to": T0 + 3600}), T0 + 400))
     assert sum(x["n"] for x in r["perHour"]) == 2
     assert {x["role"] for x in r["winningRoles"]} == {"seeker", "hider"}
     assert db.rows("SELECT started_at FROM rounds WHERE round_id = 'job-a:r2'")[0]["started_at"] == T0 + 220
+    assert [r["joined"] for r in db.rows("SELECT joined FROM rounds ORDER BY round_id")] == [3, None]
 
     db.run(api.delete_user_statements(1))
     assert db.counts()["sessions"] == 0
@@ -402,7 +403,11 @@ def test_first_song_badge():
     db = DB()
     day = daytime.day_start(T0)
     band = {"game": "band", "jobId": "job-b"}
-    ask = lambda now: asyncio.run(api.badge(db, "first-song", now, "band"))["message"]
+
+    def ask(now):
+        db.run([api.new_first_songs("band")])
+        return asyncio.run(api.badge(db, "first-song", now, "band"))["message"]
+
     assert ask(day + 60) == "no songs yet"
     ingest_batch(db, [
         song("song_result", 1, day - 500), song("song_left", 1, day + 100),   # not new today
@@ -412,10 +417,13 @@ def test_first_song_badge():
         {**start(5, "s5", day + 50), **band},                                 # still in the first song
         {**pres(day + 90, [(6, "p6", day + 50, "playing")]), "game": "band", "jobId": "priv", "private": True},
         song("song_result", 6, day + 100, job="priv"),
-        {**end(7, "s7", day - 40 * 86400, day - 40 * 86400 + 300), **band},   # song lines since deleted
-        song("song_result", 7, day + 100),
     ], day + 400)
     assert ask(day + 500) == "67% of 3 new players"
+    ingest_batch(db, [song("song_left", 2, day + 90)], day + 600)  # an earlier line that came late
+    assert ask(day + 700) == "33% of 3 new players"
+    db.run([("DELETE FROM events", [])])  # song lines are deleted after two weeks, but 1 still isn't new
+    ingest_batch(db, [song("song_result", 1, day + 900)], day + 900)
+    assert ask(day + 900) == "33% of 3 new players"
     assert asyncio.run(api.badge(db, "first-song", day + 500, "jan"))["message"] == "no songs yet"
 
 
@@ -451,9 +459,18 @@ def test_song_badges_use_their_indexes():
 
     asyncio.run(api.first_songs(Explain(), "band", T0, T0 + 1))
     asyncio.run(api.songs_per_visit(Explain(), "band", T0, T0 + 1))
-    assert "events_song_at" in plans[0] and "events_song_user" in plans[0] and "sessions_user" in plans[0]
-    assert "events_song_user" in plans[1] and "sessions_joined" in plans[1]
-    assert not any("SCAN e" in p or "SCAN p" in p or "SCAN s" in p for p in plans), plans
+    asyncio.run(Explain().all(*api.new_first_songs("band")))
+    assert "first_songs_at" in plans[0]
+    assert "events_at" in plans[1] and "sessions_user" in plans[1] and "sessions_joined" in plans[1]
+    assert "events_at" in plans[2]
+    assert not any("SCAN" in p.replace("SCAN CONSTANT ROW", "") for p in plans), plans
+
+
+def test_cron_only_looks_at_open_rows():
+    db = DB()
+    for sql, params in cron.minute_statements(T0):
+        for r in db.rows("EXPLAIN QUERY PLAN " + sql, d1_params(params)):
+            assert "SCAN" not in r["detail"] or "_open" in r["detail"] or "CONSTANT" in r["detail"], r["detail"]
 
 
 def test_song_badges_are_worked_out_every_half_hour(monkeypatch):

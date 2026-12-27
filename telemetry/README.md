@@ -63,7 +63,7 @@ sending, or its data is stored as `jan`.
 ## README badges
 
 `/badge/ccu`, `/badge/players` (different players since midnight Pacific time), `/badge/playtime`, `/badge/median`, `/badge/first-song` and `/badge/songs` are public and return Shields.io endpoint JSON. Each Worker
-isolate caches them for 60 s, and Shields caches for 300 s on top of that. The two song badges read ~20k rows, so
+isolate caches them for 60 s, and Shields caches for 300 s on top of that. The two song badges read many rows, so
 the cron works them out every 30 minutes and keeps the answer in `badge_cache`. Opening the README never runs those queries.
 
 ## Budget (free tier)
@@ -71,3 +71,8 @@ the cron works them out every 30 minutes and keeps the answer in `badge_cache`. 
 One POST per server per Log flush. At `FLUSH_INTERVAL = 10` that is 8,640 requests a day per
 server, and all games share the limit, so the 100,000/day Workers limit is reached at about 10 concurrent servers, before
 D1's write limit. At `FLUSH_INTERVAL = 30`, about 30 servers fit.
+
+D1 allows 100,000 rows written a day, and each index a row is in counts as one more. With the band game that limit comes
+first. A day with 1,200 visits, 1,060 songs and 5,800 song results is about 37,000 (measured on local D1 with a made-up day of
+that size). So before adding an index to `events`, or a new event, count what it costs a day. From two weeks in, deleting
+old events costs one more per event.
