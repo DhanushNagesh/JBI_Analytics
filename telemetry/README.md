@@ -17,8 +17,7 @@ uv run --no-project --with pytest pytest -q test
 Cron locally:
 
 ```bash
-curl -X POST "localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=jan-telemetry" \
-  -H 'content-type: application/json' -d '{"cron":"* * * * *"}'
+curl "localhost:8787/cdn-cgi/handler/scheduled?cron=*+*+*+*+*"
 ```
 
 Fake history for looking at the dashboard: `python3 test/seed_local.py > /tmp/seed.sql && npx wrangler d1 execute DB --local --file /tmp/seed.sql`.
