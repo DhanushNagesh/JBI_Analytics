@@ -178,6 +178,44 @@ async def rounds(db, q, now):
     return {"from": frm, "to": to, "maps": maps, "perHour": per_hour, "endReasons": reasons, "winningRoles": winners}
 
 
+# Written exactly as in migration 0004: SQLite only uses a partial index when the text matches.
+SONG_EVENTS = "event IN ('song_result', 'song_left')"
+EVENTS_KEPT = 14 * 86400  # cron.py deletes older events
+
+
+async def first_songs(db, game, frm, to):
+    """New players whose first song ended in the range, and how many of them finished it.
+    Somebody still in their first song has no line yet, so they count once it ends."""
+    return (await db.all(
+        "SELECT COUNT(*) AS players, COALESCE(SUM(e.event = 'song_result'), 0) AS finished FROM events e"
+        f" WHERE e.{SONG_EVENTS} AND e.at >= ?1 AND e.at <= ?2 AND e.game = ?3"
+        " AND NOT EXISTS (SELECT 1 FROM servers v WHERE v.job_id = e.job_id AND (v.private = 1 OR v.studio = 1))"
+        f" AND NOT EXISTS (SELECT 1 FROM events p WHERE p.{SONG_EVENTS}"
+        "  AND json_extract(p.body, '$.userId') = json_extract(e.body, '$.userId')"
+        "  AND p.at <= e.at AND (p.at < e.at OR p.id < e.id) AND p.game = e.game)"
+        # Song lines are deleted after two weeks, sessions after 90 days. Without this, a
+        # player coming back after a month would count as new.
+        " AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = json_extract(e.body, '$.userId')"
+        "  AND s.joined_at < ?4 AND s.game = e.game AND s.rounds > 0)",
+        [frm, to, game, to - EVENTS_KEPT + 86400],
+    ))[0]
+
+
+async def songs_per_visit(db, game, frm, to):
+    """Songs finished in each public visit that started in the range and has ended. Visits closed
+    by a timeout are left out: their server was lost, and may have taken song lines with it."""
+    return (await db.all(
+        "SELECT COUNT(*) AS visits, COALESCE(SUM((SELECT COUNT(*) FROM events e"
+        # Left alone, SQLite reads every song line in the visit's time span, everybody's included.
+        f" INDEXED BY events_song_user WHERE e.{SONG_EVENTS} AND e.event = 'song_result' AND e.game = s.game"
+        "  AND json_extract(e.body, '$.userId') = s.user_id"
+        "  AND e.at >= s.joined_at AND e.at <= s.left_at + 6)), 0) AS songs"  # lines can be a few seconds late
+        " FROM sessions s WHERE s.joined_at >= ? AND s.joined_at < ? AND s.game = ?"
+        " AND s.private = 0 AND s.studio = 0 AND s.left_at IS NOT NULL AND s.rounds IS NOT NULL",
+        [frm, to, game],
+    ))[0]
+
+
 def delete_user_statements(user_id: int) -> list:
     return [
         ("DELETE FROM sessions WHERE user_id = ?", [user_id]),
@@ -205,4 +243,12 @@ async def badge(db, metric, now, game=DEFAULT):
         name, secs = ("avg", s["avgSeconds"]) if metric == "playtime" else ("median", s["medianSeconds"])
         msg = _duration(secs) if secs is not None else "no sessions yet"
         return {"schemaVersion": 1, "label": f"{name} session today (PT)", "color": "2a78d6", "message": msg}
+    if metric == "first-song":
+        r = await first_songs(db, game, day_start(now), now)
+        msg = f"{100 * r['finished'] / r['players']:.0f}% of {r['players']:,} new players" if r["players"] else "no songs yet"
+        return {"schemaVersion": 1, "label": "finished their first song today (PT)", "color": "2a78d6", "message": msg}
+    if metric == "songs":
+        r = await songs_per_visit(db, game, day_start(now), now)
+        msg = f"{r['songs'] / r['visits']:.1f} ({r['visits']:,} visits)" if r["visits"] else "no visits yet"
+        return {"schemaVersion": 1, "label": "songs finished per visit today (PT)", "color": "2a78d6", "message": msg}
     raise KeyError(metric)

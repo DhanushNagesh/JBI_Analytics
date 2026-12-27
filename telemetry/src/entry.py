@@ -86,8 +86,9 @@ async def access_ok(request, env) -> bool:
         return False
 
 
-# Public and cached for a minute per isolate. Shields.io polls these for the README badges.
+# Public and cached per isolate. Shields.io polls these for the README badges.
 BADGE_TTL = 60
+SONG_BADGE_TTL = 300  # these read more rows
 _badges = {}
 
 API = {"/api/live": api.live, "/api/summary": api.summary, "/api/ccu": api.ccu,
@@ -147,15 +148,16 @@ class Default(WorkerEntrypoint):
         return Response("", status=204)
 
     async def badge(self, metric, db, now):
+        ttl = SONG_BADGE_TTL if metric in ("first-song", "songs") else BADGE_TTL
         hit = _badges.get(metric)
-        if hit is None or now - hit[0] >= BADGE_TTL:
+        if hit is None or now - hit[0] >= ttl:
             try:
                 hit = (now, await api.badge(db, metric, now, games.CURRENT))
             except KeyError:
                 return _text("not found", 404)
             _badges[metric] = hit
         return Response(json.dumps(hit[1]), headers={
-            "content-type": "application/json", "cache-control": f"public, max-age={BADGE_TTL}"})
+            "content-type": "application/json", "cache-control": f"public, max-age={ttl}"})
 
     async def scheduled(self, controller, env=None, ctx=None):
         await D1(self.env.DB).batch(cron.statements_for(int(time.time()), games.RETIRED))

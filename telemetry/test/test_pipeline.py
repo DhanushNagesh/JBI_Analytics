@@ -389,3 +389,65 @@ def test_retention_query_uses_pacific_days():
         ingest_batch(db, [{**start(uid, f"r{i}", t), **band}], t)
     rows = db.rows((ROOT / "queries/retention.sql").read_text())
     assert [(r["cohort_day"], r["new_players"], r["d1_pct"]) for r in rows] == [("2026-12-25", 2, 50.0), ("2027-07-01", 1, 100.0)]
+
+
+def song(event, uid, at, job="job-b", **kw):
+    return {**env(event, at, userId=uid, song="Ode to Joy", **kw), "game": "band", "jobId": job}
+
+
+def test_first_song_badge():
+    db = DB()
+    day = daytime.day_start(T0)
+    band = {"game": "band", "jobId": "job-b"}
+    ask = lambda now: asyncio.run(api.badge(db, "first-song", now, "band"))["message"]
+    assert ask(day + 60) == "no songs yet"
+    ingest_batch(db, [
+        song("song_result", 1, day - 500), song("song_left", 1, day + 100),   # not new today
+        song("song_result", 2, day + 100), song("song_left", 2, day + 300),   # first one finished
+        song("song_left", 3, day + 100), song("song_result", 3, day + 300),   # first one not finished
+        song("song_result", 4, day + 100), song("song_left", 4, day + 100),   # same second: the first line wins
+        {**start(5, "s5", day + 50), **band},                                 # still in the first song
+        {**pres(day + 90, [(6, "p6", day + 50, "playing")]), "game": "band", "jobId": "priv", "private": True},
+        song("song_result", 6, day + 100, job="priv"),
+        {**end(7, "s7", day - 40 * 86400, day - 40 * 86400 + 300), **band},   # song lines since deleted
+        song("song_result", 7, day + 100),
+    ], day + 400)
+    assert ask(day + 500) == "67% of 3 new players"
+    assert asyncio.run(api.badge(db, "first-song", day + 500, "jan"))["message"] == "no songs yet"
+
+
+def test_songs_per_visit_badge():
+    db = DB()
+    day = daytime.day_start(T0)
+    band = {"game": "band", "jobId": "job-b"}
+    ask = lambda now: asyncio.run(api.badge(db, "songs", now, "band"))["message"]
+    assert ask(day + 60) == "no visits yet"
+    ingest_batch(db, [
+        {**end(1, "a", day + 10, day + 400), **band}, song("song_result", 1, day + 100), song("song_result", 1, day + 300),
+        song("song_left", 1, day + 400),
+        {**end(1, "b", day + 1000, day + 1300), **band}, song("song_result", 1, day + 1302),  # line came late
+        {**end(2, "c", day + 10, day + 40), **band},                                          # none
+        {**start(3, "open", day + 10), **band}, song("song_result", 3, day + 200),            # still playing
+        {**end(4, "y", day - 900, day + 100), **band}, song("song_result", 4, day + 50),      # began yesterday
+        {**start(6, "lost", day + 10), "game": "band", "jobId": "job-c"},                     # its server was lost
+        end(5, "jan", day + 10, day + 400),
+    ], day + 1400)
+    db.run(cron.statements_for(day + 1500))
+    assert db.rows("SELECT end_reason FROM sessions WHERE session_id = 'lost'") == [{"end_reason": "timeout"}]
+    assert ask(day + 1500) == "1.0 (3 visits)"
+
+
+def test_song_badges_use_their_indexes():
+    db = DB()
+    plans = []
+
+    class Explain:
+        async def all(self, sql, params=()):
+            plans.append(" | ".join(r["detail"] for r in await db.all("EXPLAIN QUERY PLAN " + sql, params)))
+            return [{"players": 0, "finished": 0, "visits": 0, "songs": 0}]
+
+    asyncio.run(api.first_songs(Explain(), "band", T0, T0 + 1))
+    asyncio.run(api.songs_per_visit(Explain(), "band", T0, T0 + 1))
+    assert "events_song_at" in plans[0] and "events_song_user" in plans[0] and "sessions_user" in plans[0]
+    assert "events_song_user" in plans[1] and "sessions_joined" in plans[1]
+    assert not any("SCAN e" in p or "SCAN p" in p or "SCAN s" in p for p in plans), plans
