@@ -6,10 +6,12 @@ dashboard is private (behind Cloudflare Access)
 (![Players in game right now](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fccu&cacheSeconds=300)
 ![Total players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplayers&cacheSeconds=300)
 ![Average session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplaytime&cacheSeconds=300)
-![Median session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fmedian&cacheSeconds=300))
+![Median session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fmedian&cacheSeconds=300)
+![New players who finished their first song today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Ffirst-song&cacheSeconds=300)
+![Songs finished per visit today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fsongs&cacheSeconds=300))
 
 *These badges come from the live pipeline. They can be up to about 5 minutes old because
-Shields.io and GitHub both cache them.*
+Shields.io and GitHub both cache them. The two about songs are worked out every 30 minutes.*
 
 JBI Analytics is the
 telemetry pipeline I built for my game: the game servers send session, round and presence events
@@ -74,8 +76,8 @@ CLOUDFLARE                        ┌──────────────�
    run SQL against D1 and return JSON. They only work with a valid Cloudflare Access JWT.
 5. **Dashboard.** One HTML page served by the same Worker. It calls the API and draws the
    charts itself.
-6. **README badges.** `/badge/ccu`, `/badge/players`, `/badge/playtime` and `/badge/median` are
-   the only public read routes. They return four numbers in the JSON format Shields.io expects, and Shields turns that
+6. **README badges.** The `/badge/*` routes are the only public read routes. They return
+   totals for the whole game in the JSON format Shields.io expects, and Shields turns that
    into the badges at the top of this page.
 
 ## Tech stack
@@ -110,6 +112,9 @@ What's working now:
   Today's average and median are also badges at the top, next to how many different players have been in
   the game today, so you can see how big the sample is. They only count sessions that started since
   midnight Pacific time and have already ended, so right after midnight they're based on very few sessions.
+- **First song finished**: of the new players whose first song ended today, the share who played it to
+  the end. Somebody still in their first song isn't counted until it ends. Badge only
+- **Songs finished per visit**: over public visits that started today and have ended. Badge only
 - **AFK share**: how much of total session time was spent AFK
 - **Playtime hours and unique players** for any time range
 - **Top players** by playtime, with sessions and rounds played

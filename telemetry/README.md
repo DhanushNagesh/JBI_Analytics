@@ -17,8 +17,7 @@ uv run --no-project --with pytest pytest -q test
 Cron locally:
 
 ```bash
-curl -X POST "localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=jan-telemetry" \
-  -H 'content-type: application/json' -d '{"cron":"* * * * *"}'
+curl "localhost:8787/cdn-cgi/handler/scheduled?cron=*+*+*+*+*"
 ```
 
 Fake history for looking at the dashboard: `python3 test/seed_local.py > /tmp/seed.sql && npx wrangler d1 execute DB --local --file /tmp/seed.sql`.
@@ -63,8 +62,9 @@ sending, or its data is stored as `jan`.
 
 ## README badges
 
-`/badge/ccu`, `/badge/players` (different players since midnight Pacific time), `/badge/playtime` and `/badge/median` are public and return Shields.io endpoint JSON. Each Worker
-isolate caches them for 60 s, and Shields caches for 300 s on top of that.
+`/badge/ccu`, `/badge/players` (different players since midnight Pacific time), `/badge/playtime`, `/badge/median`, `/badge/first-song` and `/badge/songs` are public and return Shields.io endpoint JSON. Each Worker
+isolate caches them for 60 s, and Shields caches for 300 s on top of that. The two song badges read ~20k rows, so
+the cron works them out every 30 minutes and keeps the answer in `badge_cache`. Opening the README never runs those queries.
 
 ## Budget (free tier)
 
