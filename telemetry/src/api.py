@@ -207,8 +207,9 @@ async def songs_per_visit(db, game, frm, to):
     return (await db.all(
         "SELECT COUNT(*) AS visits, COALESCE(SUM((SELECT COUNT(*) FROM events e"
         # Left alone, SQLite reads every song line in the visit's time span, everybody's included.
+        # The + drops user_id's column type, which would stop it searching the index.
         f" INDEXED BY events_song_user WHERE e.{SONG_EVENTS} AND e.event = 'song_result' AND e.game = s.game"
-        "  AND json_extract(e.body, '$.userId') = s.user_id"
+        "  AND json_extract(e.body, '$.userId') = +s.user_id"
         "  AND e.at >= s.joined_at AND e.at <= s.left_at + 6)), 0) AS songs"  # lines can be a few seconds late
         " FROM sessions s WHERE s.joined_at >= ? AND s.joined_at < ? AND s.game = ?"
         " AND s.private = 0 AND s.studio = 0 AND s.left_at IS NOT NULL AND s.rounds IS NOT NULL",
