@@ -478,10 +478,13 @@ def test_song_badges_use_their_indexes():
 
 
 def test_cron_only_looks_at_open_rows():
+    # On 2026-12-28 this read every session, every minute, and used up D1's 5M rows read a day. Nothing
+    # was saved for hours. "SEARCH" in a plan isn't enough: joined_at < ? matches nearly every row.
     db = DB()
     for sql, params in cron.minute_statements(T0):
-        for r in db.rows("EXPLAIN QUERY PLAN " + sql, d1_params(params)):
-            assert "SCAN" not in r["detail"] or "_open" in r["detail"] or "CONSTANT" in r["detail"], r["detail"]
+        plan = [r["detail"] for r in db.rows("EXPLAIN QUERY PLAN " + sql, d1_params(params))]
+        reads = [d for d in plan if d.startswith(("SCAN", "SEARCH")) and "autoindex" not in d]
+        assert reads and all("_open" in d for d in reads), plan
 
 
 def test_song_badges_are_worked_out_every_half_hour(monkeypatch):
