@@ -117,14 +117,15 @@ def presence(ev, job, at, pv, now, game):
             " ON CONFLICT(session_id) DO NOTHING",
             [job, pv, private, studio, game, players_json],
         ),
+        # Its own statement because naming closed_at below would rewrite servers_open every time.
+        ("UPDATE servers SET closed_at = NULL WHERE job_id = ? AND closed_at IS NOT NULL AND last_seen < ?", [job, at]),
         (
             "INSERT INTO servers (job_id, place_version, private, studio, max_players, first_seen,"
             " last_seen, received_at, players_json, game) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(job_id) DO UPDATE SET place_version = excluded.place_version,"
             " private = excluded.private, studio = excluded.studio,"
             " max_players = excluded.max_players, last_seen = excluded.last_seen,"
-            " received_at = excluded.received_at, players_json = excluded.players_json,"
-            " closed_at = NULL"
+            " received_at = excluded.received_at, players_json = excluded.players_json"
             " WHERE excluded.last_seen > servers.last_seen",
             [job, pv, private, studio, _int(ev.get("maxPlayers")), at, at, now, players_json, game],
         ),
@@ -148,8 +149,7 @@ def server_close(ev, job, at, pv, now, game):
     ]
 
 
-# Field names for round events are guessed from common spellings; the raw events are
-# also kept in `events`, so a wrong guess can be backfilled.
+# Field names for round events are guessed from common spellings.
 def round_start(ev, job, at, pv, round_id, game):
     return [(
         "INSERT INTO rounds (round_id, job_id, place_version, private, studio, started_at, map,"
@@ -169,14 +169,14 @@ def round_end(ev, job, at, pv, round_id, game):
     started = at - duration if duration else at
     return [(
         "INSERT INTO rounds (round_id, job_id, place_version, private, studio, started_at,"
-        " ended_at, end_reason, winning_role, game) VALUES (?1, ?2, ?3,"
+        " ended_at, end_reason, winning_role, game, joined) VALUES (?1, ?2, ?3,"
         " COALESCE((SELECT private FROM servers WHERE job_id = ?2), 0),"
-        " COALESCE((SELECT studio FROM servers WHERE job_id = ?2), 0), ?4, ?5, ?6, ?7, ?8)"
-        " ON CONFLICT(round_id) DO UPDATE SET ended_at = excluded.ended_at,"
+        " COALESCE((SELECT studio FROM servers WHERE job_id = ?2), 0), ?4, ?5, ?6, ?7, ?8, ?9)"
+        " ON CONFLICT(round_id) DO UPDATE SET ended_at = excluded.ended_at, joined = excluded.joined,"
         " end_reason = excluded.end_reason, winning_role = excluded.winning_role"
         " WHERE rounds.ended_at IS NOT excluded.ended_at",
         [round_id, job, pv, started, at, _first(ev, "reason", "endReason"),
-         _first(ev, "winningRole", "winner", "winners"), game],
+         _first(ev, "winningRole", "winner", "winners"), game, _int(ev.get("joined"))],
     )]
 
 
@@ -219,8 +219,10 @@ def statements_for(events: list, now: int, drop_info: set, retired=()) -> tuple[
                 out += server_close(ev, job, at, pv, now, game)
             elif name == "round_start" and round_id:
                 out += round_start(ev, job, at, pv, round_id, game)
+                continue
             elif name == "round_end" and round_id:
                 out += round_end(ev, job, at, pv, round_id, game)
+                continue
 
             level = ev.get("level") or "INFO"
             if name in OWN_TABLE or (level == "INFO" and name in drop_info):

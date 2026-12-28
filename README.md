@@ -163,6 +163,7 @@ The Worker doesn't just append events. It sorts them into tables:
 | `servers` | game server, with its latest player list | `presence`, `server_close` |
 | `ccu_minute` | minute | the cron, summing players on open public servers |
 | `events` | any other event, stored raw | everything except the above (and `shot`, which fires too often) |
+| `first_songs` | player, with the first song they finished or left | the cron, from `events` |
 
 A few things I had to think about:
 
