@@ -11,7 +11,8 @@ def minute_statements(now: int, retired=()) -> list:
         # Any open session whose server is closed or was never seen (died before its first
         # presence). Closed at the server's last presence, the last moment it was known online.
         (
-            "UPDATE sessions SET"
+            # Left alone, SQLite picks sessions_joined, which reads every session ever, every minute.
+            "UPDATE sessions INDEXED BY sessions_open SET"
             " left_at = MAX(joined_at, COALESCE((SELECT last_seen FROM servers s WHERE s.job_id = sessions.job_id), joined_at)),"
             " seconds = MAX(0, COALESCE((SELECT last_seen FROM servers s WHERE s.job_id = sessions.job_id), joined_at) - joined_at),"
             " end_reason = 'timeout'"
