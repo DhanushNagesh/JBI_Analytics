@@ -69,7 +69,7 @@ CLOUDFLARE                        ┌──────────────�
    charts itself.
 6. **README badges.** The `/badge/*` routes are the only public read routes. They return
    totals for the whole game in the JSON format Shields.io expects, and Shields turns that
-   into the badges at the top of this page.
+   into an image.
 
 ## Tech stack
 
@@ -94,13 +94,12 @@ dashboard has a picker to switch between them.
 
 What's working now:
 
-- **Concurrent players**, per minute, with the same time yesterday overlaid (the current
-  number is also the "playing now" badge at the top)
+- **Concurrent players**, per minute, with the same time yesterday overlaid
 - **Live servers and players**, including what each player is doing right now (lobby,
   hider, seeker, jailed, practice, AFK)
 - **Running average playtime**: the average session length so far, updated as sessions end
 - **Session length**: average, median, and a histogram (<1, 1-5, 5-15, 15-30, 30-60, 60+ min).
-  Today's average and median are also badges at the top, next to how many different players have been in
+  Today's average and median are also badges, next to how many different players have been in
   the game today, so you can see how big the sample is. They only count sessions that started since
   midnight Pacific time and have already ended, so right after midnight they're based on very few sessions.
 - **First song finished**: of the new players whose first song ended today, the share who played it to
