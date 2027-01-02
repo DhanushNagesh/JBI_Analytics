@@ -3,15 +3,6 @@
 dashboard is private (behind Cloudflare Access)
 
 15K+ Total Unique Players
-(![Players in game right now](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fccu&cacheSeconds=300)
-![Total players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplayers&cacheSeconds=300)
-![Average session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fplaytime&cacheSeconds=300)
-![Median session length today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fmedian&cacheSeconds=300)
-![New players who finished their first song today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Ffirst-song&cacheSeconds=300)
-![Songs finished per visit today](https://img.shields.io/endpoint?url=https%3A%2F%2Fjan-telemetry.dhanushnagesh.workers.dev%2Fbadge%2Fsongs&cacheSeconds=300))
-
-*These badges come from the live pipeline. They can be up to about 5 minutes old because
-Shields.io and GitHub both cache them. The two about songs are worked out every 30 minutes.*
 
 JBI Analytics is the
 telemetry pipeline I built for my game: the game servers send session, round and presence events
